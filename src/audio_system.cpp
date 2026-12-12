@@ -14,6 +14,16 @@
 static M5EchoPyramid s_ep;
 static PcmRing s_bleRing;
 
+// Voice Pyramid device addresses (all on the external I2C bus).
+static constexpr uint8_t ADDR_ES7210   = 0x40;  // microphone ADC
+static constexpr uint8_t ADDR_AW87559  = 0x5B;  // speaker amplifier
+
+static bool i2cProbe(uint8_t addr)
+{
+    Wire1.beginTransmission(addr);
+    return Wire1.endTransmission() == 0;
+}
+
 static volatile const int16_t* s_aiBuf = nullptr;
 static volatile size_t s_aiLen = 0;
 static volatile size_t s_aiPos = 0;
@@ -64,6 +74,22 @@ bool audioInit()
     s_ep.codec().setVolume(g_cfg.volume);
     s_ep.codec().mute(false);
 
+    // The bus is long, and the ES7210 microphone ADC is marginal at 400 kHz:
+    // it NACKs and then the whole AI recording path is silent. Drop the bus to
+    // 100 kHz and reconfigure the ADC so the writes really land. LED frames
+    // still fit comfortably (56 bytes x 2 channels per frame).
+    Wire1.setClock(100000);
+    delay(5);
+
+    if (i2cProbe(ADDR_ES7210)) {
+        if (!s_ep.adc().begin(I2S_SAMPLE_RATE * 256, I2S_SAMPLE_RATE,
+                              ES7210_INPUT_MIC1 | ES7210_INPUT_MIC3)) {
+            Serial.println("[AUDIO] ADC (ES7210) init failed; AI recording may be silent");
+        }
+    } else {
+        Serial.println("[AUDIO] ADC (ES7210) not detected; AI recording will be silent");
+    }
+
     // M5EchoPyramid::begin() pulses the amplifier reset through the STM32.
     // The AW87559 does not always answer on I2C immediately after that pulse,
     // so retry a few times instead of silently running without a speaker.
@@ -82,6 +108,19 @@ bool audioInit()
         s_ep.pa().enableAGC3(true);
     } else {
         Serial.println("[AUDIO] PA (AW87559) not detected; check the pyramid 5V supply");
+        if (!i2cProbe(ADDR_AW87559)) {
+            Serial.println("[AUDIO] amplifier does not ACK on I2C at 0x5B");
+        }
+    }
+
+    // The STM32 measures the pyramid's own 5 V input. A real supply reads
+    // around 5000; ~1 V is just leakage from the AtomS3R connector.
+    uint16_t usb5v = 0;
+    if (s_ep.ctrl().getUSB5V(usb5v)) {
+        Serial.printf("[AUDIO] pyramid 5V rail = %u mV\n", (unsigned)usb5v);
+        if (usb5v < 4000) {
+            Serial.println("[AUDIO] pyramid 5V input is unpowered: connect its own USB-C");
+        }
     }
 
     s_ep.ctrl().setBrightness(1, g_cfg.brightness);

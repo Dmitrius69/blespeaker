@@ -62,13 +62,17 @@ pio device monitor      # лог, 115200
 - `board = esp32-s3-devkitc-1`
 - `board_build.arduino.memory_type = qio_opi` (OPI PSRAM)
 - `board_build.partitions = default_8MB.csv`
+- `upload_flags = --no-stub` — обход бага esptool 4.5.1: на нативном
+  USB-Serial/JTAG порту ESP32-S3 загрузочный stub перестаёт отвечать
+  (`Stub running...` → `No serial data received`). ROM-загрузчик работает,
+  просто медленнее.
 - зависимости: `M5Echo-Pyramid`, `ArduinoJson`
 
 При первом старте в логе должно появиться примерно такое:
 
 ```
 ==============================================
- AtomS3R Voice Pyramid 1.0.1
+ AtomS3R Voice Pyramid 1.0.2
  AtomS3R + Voice Pyramid
 ==============================================
 [CFG] ssid='<none>' key=none vol=45 bright=70
@@ -304,11 +308,41 @@ blespeaker/
 при работающем BLE, и ESP-IDF вызывал `abort()`. В версии 1.0.1 и новее modem
 sleep всегда включён — прошейте актуальную сборку.
 
+**`A fatal error occurred: No serial data received` при прошивке.**
+Баг esptool 4.5.1 на нативном USB-Serial/JTAG порту ESP32-S3: после
+`Stub running...` порт замолкает. В `platformio.ini` уже стоит
+`upload_flags = --no-stub`, прошивайте из папки проекта. Если ошибка осталась:
+
+```bash
+pio run -t upload --upload-port COM3
+```
+
+и убедитесь, что порт не занят монитором (закройте `pio device monitor` или
+вкладку Serial Monitor в VS Code).
+
 **`[AUDIO] PA (AW87559) not detected` / нет звука.**
-Проверьте питание: пирамида должна быть подключена к своему USB-C или
-HY2.0-4P (5 В), одного AtomS3R недостаточно. Без 5 В на базе STM32 может
-отвечать по I2C, а усилитель AW87559 — нет. Также проверьте, что AtomS3R
-плотно сидит в разъёме.
+Питание: пирамида должна быть подключена к **своему** USB Type-C или
+HY2.0-4P (5 В) снизу. Производитель прямо предупреждает: «Powering from any
+other source may prevent the device from starting normally». От одного AtomS3R
+STM32, ES8311 и Si5351 работают, а усилитель AW87559 — нет.
+Прошивка печатает диагностику:
+
+```
+[AUDIO] PA (AW87559) not detected; check the pyramid 5V supply
+[AUDIO] amplifier does not ACK on I2C at 0x5B
+[AUDIO] pyramid 5V rail = 1118 mV
+[AUDIO] pyramid 5V input is unpowered: connect its own USB-C
+```
+
+`~1.1 В` — это наводка через переходной разъём, реальные 5 В дают около
+`5000 mV`, и сообщение об отсутствии питания исчезает.
+
+**`[ES7210] Chip ID reg(0x3D) = 0x00/0xFF` / микрофон не работает, ИИ не слышит.**
+Микрофонный АЦП ES7210 не выдерживает 400 кГц на длинной шине и не подтверждает
+адрес. Начиная с версии 1.0.2 прошивка после инициализации переводит шину на
+100 кГц и заново настраивает ES7210 — в логе появляется
+`[ES7210] Chip ID reg(0x3D) = 0x72`. Если и это не помогло, проверьте питание
+пирамиды (см. выше) и плотность посадки AtomS3R в разъём.
 
 **`[AUDIO] Voice Pyramid init failed` / нет звука.**
 Проверьте, что пирамида запитана от своего USB-C, а не только от AtomS3R.
