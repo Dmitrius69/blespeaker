@@ -603,6 +603,10 @@ static bool playWav(const uint8_t* data, size_t len)
         vTaskDelay(pdMS_TO_TICKS(20));
     }
 
+    if (audioPlaybackActive()) {
+        audioStopPlayback();
+    }
+
     while (audioPlaybackActive() && millis() - start < timeout + 1000) {
         vTaskDelay(pdMS_TO_TICKS(20));
     }

@@ -29,6 +29,7 @@ static volatile size_t s_aiLen = 0;
 static volatile size_t s_aiPos = 0;
 static volatile bool s_aiActive = false;
 static volatile bool s_aiDone = true;
+static portMUX_TYPE s_aiMux = portMUX_INITIALIZER_UNLOCKED;
 
 static bool s_btPlaying = false;
 static uint32_t s_lastBleMs = 0;
@@ -45,7 +46,7 @@ static uint8_t pcmLevel(const int16_t* pcm, size_t n)
     if (!n) return 0;
     uint64_t acc = 0;
     for (size_t i = 0; i < n; i++) {
-        int32_t v = pcm[i];
+        int64_t v = pcm[i];
         acc += (uint64_t)(v * v);
     }
     float rms = sqrtf((float)(acc / n));
@@ -178,33 +179,46 @@ void audioFlush()
 bool audioPlayPcm48(const int16_t* pcm, size_t samples)
 {
     if (!pcm || !samples) return false;
-    if (s_aiActive) return false;
+    portENTER_CRITICAL(&s_aiMux);
+    if (s_aiActive) {
+        portEXIT_CRITICAL(&s_aiMux);
+        return false;
+    }
 
     s_aiBuf = pcm;
     s_aiLen = samples;
     s_aiPos = 0;
-    __sync_synchronize();
     s_aiDone = false;
     s_aiActive = true;
+    portEXIT_CRITICAL(&s_aiMux);
     return true;
 }
 
 bool audioPlaybackDone()
 {
-    return s_aiDone;
+    portENTER_CRITICAL(&s_aiMux);
+    bool done = s_aiDone;
+    portEXIT_CRITICAL(&s_aiMux);
+    return done;
 }
 
 bool audioPlaybackActive()
 {
-    return s_aiActive;
+    portENTER_CRITICAL(&s_aiMux);
+    bool active = s_aiActive;
+    portEXIT_CRITICAL(&s_aiMux);
+    return active;
 }
 
 void audioStopPlayback()
 {
+    portENTER_CRITICAL(&s_aiMux);
     s_aiActive = false;
     s_aiDone = true;
     s_aiPos = 0;
     s_aiLen = 0;
+    s_aiBuf = nullptr;
+    portEXIT_CRITICAL(&s_aiMux);
 }
 
 static void audioTask(void*)
@@ -215,8 +229,11 @@ static void audioTask(void*)
     for (;;) {
         bool have = false;
         size_t n = 0;
+        bool aiHandled = false;
 
+        portENTER_CRITICAL(&s_aiMux);
         if (s_aiActive) {
+            aiHandled = true;
             size_t len = s_aiLen;
             size_t pos = s_aiPos;
             if (pos < len) {
@@ -229,7 +246,10 @@ static void audioTask(void*)
                 s_aiActive = false;
                 s_aiDone = true;
             }
-        } else if (g_bleConnected) {
+        }
+        portEXIT_CRITICAL(&s_aiMux);
+
+        if (!aiHandled && g_bleConnected) {
             if (!s_btPlaying && s_bleRing.available() >= BLE_RING_PREBUFFER) {
                 s_btPlaying = true;
                 s_lastBleMs = millis();
