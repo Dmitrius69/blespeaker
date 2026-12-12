@@ -28,3 +28,6 @@ bool bleInit();
 bool bleIsConnected();
 bool blePopControl(ControlMessage& msg);
 void bleSendStatus();
+// Handles deferred advertising restart and connection-parameter updates.
+// Call from the Arduino loop, never from a BLE callback.
+void bleTick();

@@ -50,6 +50,15 @@
 #define BLE_RING_SAMPLES 8192
 #define BLE_RING_PREBUFFER 4096
 
+// Connection parameters requested from the central after a link is up.
+// Units are 1.25 ms for the interval range and 10 ms for the supervision
+// timeout. 12..24 = 15..30 ms keeps every BLE stack happy; shorter values
+// (6..12) are rejected by some centrals and cause reconnect loops.
+#define BLE_CONN_MIN_ITV 12
+#define BLE_CONN_MAX_ITV 24
+#define BLE_CONN_LATENCY 0
+#define BLE_CONN_TIMEOUT 400   // 4 s
+
 // ============================================================
 //  Defaults. Everything can be changed over BLE and is stored in NVS.
 //  You may hard-code Wi-Fi / API key here instead of provisioning.

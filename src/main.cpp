@@ -139,6 +139,7 @@ void loop()
 {
     touchTick();
     handleBleControl();
+    bleTick();
     wifiTick();
     configTick();
     ledsTick();
