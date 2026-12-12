@@ -1,0 +1,19 @@
+#pragma once
+#include <stddef.h>
+#include <stdint.h>
+
+struct AppConfig {
+    char ssid[33];
+    char password[65];
+    char apiKey[257];
+    uint8_t volume;
+    uint8_t brightness;
+};
+
+extern AppConfig g_cfg;
+
+void configLoad();
+void configSaveNow();
+void configMarkDirty();
+void configTick();
+void configCopyStr(char* dst, size_t dstSize, const char* src, size_t srcLen);
