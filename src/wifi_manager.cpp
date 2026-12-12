@@ -33,11 +33,17 @@ static void startConnect()
 void wifiInit()
 {
     WiFi.persistent(false);
+
+    // Keep Wi-Fi modem sleep enabled. ESP-IDF aborts at boot with
+    // "Should enable WiFi modem sleep when both WiFi and Bluetooth are
+    // enabled" if power save is turned off while the BT controller runs,
+    // which caused a permanent reboot loop. MIN_MODEM is also required for
+    // Wi-Fi/BLE coexistence on the shared 2.4 GHz antenna.
+    // Set it before wifi_start so the driver never starts with PS disabled.
+    WiFi.setSleep(true);
+
     WiFi.mode(WIFI_STA);
     WiFi.setAutoReconnect(true);
-    // The device is USB powered, and disabling modem sleep makes BLE audio
-    // much more stable when Wi-Fi is associated.
-    WiFi.setSleep(false);
 
     s_lastRetry = millis();
     if (g_cfg.ssid[0]) {

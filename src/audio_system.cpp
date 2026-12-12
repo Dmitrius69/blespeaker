@@ -64,11 +64,25 @@ bool audioInit()
     s_ep.codec().setVolume(g_cfg.volume);
     s_ep.codec().mute(false);
 
-    // 22.5 dB matches the M5Stack reference tune (they use 24 dB), while the
-    // AGC3 limiter keeps the small speaker from clipping at high volume.
-    s_ep.pa().setPAGain(AW87559_GAIN_22_5DB);
-    s_ep.pa().setAGC3Power(AW87559_AGC3_1_5W);
-    s_ep.pa().enableAGC3(true);
+    // M5EchoPyramid::begin() pulses the amplifier reset through the STM32.
+    // The AW87559 does not always answer on I2C immediately after that pulse,
+    // so retry a few times instead of silently running without a speaker.
+    bool paOk = s_ep.pa().begin();
+    for (uint8_t attempt = 1; !paOk && attempt <= 5; attempt++) {
+        Serial.printf("[AUDIO] PA not ready, retry %u/5\n", attempt);
+        delay(200);
+        paOk = s_ep.pa().begin();
+    }
+
+    if (paOk) {
+        // 22.5 dB matches the M5Stack reference tune (they use 24 dB), while
+        // the AGC3 limiter keeps the small speaker from clipping at high volume.
+        s_ep.pa().setPAGain(AW87559_GAIN_22_5DB);
+        s_ep.pa().setAGC3Power(AW87559_AGC3_1_5W);
+        s_ep.pa().enableAGC3(true);
+    } else {
+        Serial.println("[AUDIO] PA (AW87559) not detected; check the pyramid 5V supply");
+    }
 
     s_ep.ctrl().setBrightness(1, g_cfg.brightness);
     s_ep.ctrl().setBrightness(2, g_cfg.brightness);

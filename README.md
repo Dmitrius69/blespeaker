@@ -68,12 +68,12 @@ pio device monitor      # лог, 115200
 
 ```
 ==============================================
- AtomS3R Voice Pyramid 1.0.0
+ AtomS3R Voice Pyramid 1.0.1
  AtomS3R + Voice Pyramid
 ==============================================
 [CFG] ssid='<none>' key=none vol=45 bright=70
 [AUDIO] init Voice Pyramid...
-I2S Init OK (IDF5 New Driver) - 48000 Hz
+I2S Init OK (IDF4 Legacy) - 48000 Hz
 [ES8311] Init OK
 [AUDIO] STM32 fw=0x..
 [AUDIO] ready
@@ -297,6 +297,18 @@ blespeaker/
 ---
 
 ## Проблемы и решения
+
+**Устройство перезагружается по кругу, в логе
+`Should enable WiFi modem sleep when both WiFi and Bluetooth are enabled`.**
+Это ошибка старых версий прошивки: Wi-Fi запускался с отключённым modem sleep
+при работающем BLE, и ESP-IDF вызывал `abort()`. В версии 1.0.1 и новее modem
+sleep всегда включён — прошейте актуальную сборку.
+
+**`[AUDIO] PA (AW87559) not detected` / нет звука.**
+Проверьте питание: пирамида должна быть подключена к своему USB-C или
+HY2.0-4P (5 В), одного AtomS3R недостаточно. Без 5 В на базе STM32 может
+отвечать по I2C, а усилитель AW87559 — нет. Также проверьте, что AtomS3R
+плотно сидит в разъёме.
 
 **`[AUDIO] Voice Pyramid init failed` / нет звука.**
 Проверьте, что пирамида запитана от своего USB-C, а не только от AtomS3R.

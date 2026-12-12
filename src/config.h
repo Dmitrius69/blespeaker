@@ -6,7 +6,7 @@
 // ============================================================
 
 #define FW_NAME    "AtomS3R Voice Pyramid"
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.0.1"
 
 // Voice Pyramid external I2C bus (STM32, ES8311, ES7210, AW87559, Si5351)
 #define PIN_EXT_SDA  38
