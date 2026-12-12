@@ -5,6 +5,7 @@
 #include "pcm_ring.h"
 
 #include <Arduino.h>
+#include <M5Unified.h>
 #include <Wire.h>
 #include <math.h>
 #include <string.h>
@@ -60,9 +61,15 @@ bool audioInit()
 {
     Serial.println("[AUDIO] init Voice Pyramid...");
 
-    // The library calls Wire1.begin() itself, but doing it here first lets us
-    // override the bus speed and makes failures easier to diagnose.
-    Wire1.begin(PIN_EXT_SDA, PIN_EXT_SCL, 400000);
+    // M5Unified uses I2C_NUM_1 for AtomS3R's internal bus. Release it so
+    // Wire1 can claim that controller on the Voice Pyramid's GPIO38/39.
+    if (!M5.In_I2C.release()) {
+        Serial.println("[AUDIO] M5 internal I2C was not active");
+    }
+    if (!Wire1.begin(PIN_EXT_SDA, PIN_EXT_SCL, 400000)) {
+        Serial.println("[AUDIO] failed to initialize I2C on GPIO38/39");
+        return false;
+    }
     delay(30);
 
     bool ok = s_ep.begin(&Wire1, PIN_EXT_SDA, PIN_EXT_SCL,
