@@ -30,6 +30,7 @@ static volatile size_t s_aiPos = 0;
 static volatile bool s_aiActive = false;
 static volatile bool s_aiDone = true;
 static portMUX_TYPE s_aiMux = portMUX_INITIALIZER_UNLOCKED;
+static volatile uint8_t s_touchToneRequest = 0;
 
 static bool s_btPlaying = false;
 static uint32_t s_lastBleMs = 0;
@@ -165,6 +166,12 @@ void audioFlushInput()
     }
 }
 
+void audioTriggerTouchSound(uint8_t pad)
+{
+    if (pad < 1 || pad > 4) return;
+    s_touchToneRequest = pad;
+}
+
 void audioPushBle(const int16_t* pcm, size_t samples)
 {
     s_bleRing.write(pcm, samples);
@@ -225,6 +232,8 @@ static void audioTask(void*)
 {
     static int16_t out[256];
     static int16_t zeros[256] = {0};
+    static uint32_t toneSample = 0;
+    static uint8_t tonePad = 0;
 
     for (;;) {
         bool have = false;
@@ -249,6 +258,18 @@ static void audioTask(void*)
         }
         portEXIT_CRITICAL(&s_aiMux);
 
+        if (s_touchToneRequest) {
+            uint8_t requestedPad = s_touchToneRequest;
+            s_touchToneRequest = 0;
+            if (!aiHandled) {
+                tonePad = requestedPad;
+                toneSample = 0;
+            }
+        }
+        if (aiHandled) {
+            tonePad = 0;
+        }
+
         if (!aiHandled && g_bleConnected) {
             if (!s_btPlaying && s_bleRing.available() >= BLE_RING_PREBUFFER) {
                 s_btPlaying = true;
@@ -264,6 +285,36 @@ static void audioTask(void*)
                     s_btPlaying = false;
                     if (!g_aiBusy) g_state = SysState::IDLE;
                 }
+            }
+        }
+
+        if (!aiHandled && tonePad) {
+            const uint32_t noteSamples = I2S_SAMPLE_RATE / 50;
+            const uint32_t totalSamples = noteSamples * 3;
+            if (toneSample < totalSamples) {
+                static const uint16_t baseNotes[4] = {760, 920, 680, 1040};
+                uint32_t note = toneSample / noteSamples;
+                uint32_t withinNote = toneSample % noteSamples;
+                uint16_t startHz = baseNotes[(tonePad - 1 + note) % 4];
+                uint16_t endHz = baseNotes[(tonePad + note) % 4];
+                for (size_t i = 0; i < 256; i++) {
+                    if (toneSample >= totalSamples) break;
+                    note = toneSample / noteSamples;
+                    withinNote = toneSample % noteSamples;
+                    startHz = baseNotes[(tonePad - 1 + note) % 4];
+                    endHz = baseNotes[(tonePad + note) % 4];
+                    float progress = (float)withinNote / noteSamples;
+                    float envelope = sinf(3.14159265f * progress);
+                    float frequency = startHz + (endHz - startHz) * progress;
+                    out[i] = (int16_t)(sinf(6.2831853f * frequency *
+                                           (float)withinNote / I2S_SAMPLE_RATE) *
+                                       envelope * 2800.0f);
+                    toneSample++;
+                }
+                n = 256;
+                have = true;
+            } else {
+                tonePad = 0;
             }
         }
 

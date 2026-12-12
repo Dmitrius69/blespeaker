@@ -8,6 +8,7 @@ volatile bool g_aiCancel = false;
 
 volatile uint8_t g_audioLevel = 0;
 volatile uint8_t g_micLevel = 0;
+volatile uint8_t g_micSpectrum[8] = {};
 
 const char* stateName(SysState s)
 {

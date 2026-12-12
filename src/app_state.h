@@ -21,5 +21,6 @@ extern volatile bool g_aiCancel;
 // 0..255, used by the LED effects
 extern volatile uint8_t g_audioLevel;
 extern volatile uint8_t g_micLevel;
+extern volatile uint8_t g_micSpectrum[8];
 
 const char* stateName(SysState s);

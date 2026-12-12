@@ -4,6 +4,7 @@
 #include "audio_system.h"
 #include "ble_audio.h"
 #include "config.h"
+#include "screen_status.h"
 #include "led_effects.h"
 #include "touch_input.h"
 #include "wifi_manager.h"
@@ -118,6 +119,8 @@ void setup()
 
     configLoad();
 
+    screenStatusInit();
+
     if (!audioInit()) {
         Serial.println("[MAIN] audio init failed, continuing in degraded mode");
     }
@@ -141,6 +144,7 @@ void loop()
     handleBleControl();
     bleTick();
     wifiTick();
+    screenStatusTick();
     configTick();
     ledsTick();
 

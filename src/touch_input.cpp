@@ -131,6 +131,12 @@ void touchTick()
             s_hadSwipe = false;
         }
 
+        for (uint8_t pad = 1; pad <= 4; pad++) {
+            if (pressed & (1U << (pad - 1))) {
+                audioTriggerTouchSound(pad);
+            }
+        }
+
         if (pressed & 0x01) swipePress(now, true, 1);
         if (pressed & 0x02) swipePress(now, true, 2);
         if (pressed & 0x04) swipePress(now, false, 3);

@@ -217,6 +217,43 @@ static int16_t* resampleTo48k(const int16_t* src, size_t frames, uint32_t rate,
     return out;
 }
 
+static void updateMicSpectrum(const int16_t* samples, size_t count)
+{
+    static const uint16_t frequencies[] = {125, 250, 500, 1000, 2000, 3000, 4000, 6000};
+    static float window[320];
+    static float windowSum = 0.0f;
+    static bool windowReady = false;
+    if (!samples || count != sizeof(window) / sizeof(window[0])) return;
+
+    if (!windowReady) {
+        for (size_t i = 0; i < count; i++) {
+            window[i] = 0.5f - 0.5f * cosf(2.0f * 3.14159265f * i / (count - 1));
+            windowSum += window[i];
+        }
+        windowReady = true;
+    }
+
+    for (size_t band = 0; band < sizeof(frequencies) / sizeof(frequencies[0]); band++) {
+        int bin = (int)(0.5f + (float)frequencies[band] * count / MIC_SAMPLE_RATE);
+        float omega = 2.0f * 3.14159265f * bin / count;
+        float coeff = 2.0f * cosf(omega);
+        float q1 = 0.0f;
+        float q2 = 0.0f;
+
+        for (size_t i = 0; i < count; i++) {
+            float q0 = (float)samples[i] * window[i] + coeff * q1 - q2;
+            q2 = q1;
+            q1 = q0;
+        }
+
+        float power = q1 * q1 + q2 * q2 - coeff * q1 * q2;
+        float amplitude = power > 0.0f ? sqrtf(power) * 2.0f / windowSum : 0.0f;
+        int level = (int)(255.0f * log10f(1.0f + amplitude / 80.0f) / log10f(21.0f));
+        if (level > 255) level = 255;
+        g_micSpectrum[band] = (uint8_t)level;
+    }
+}
+
 // ============================================================
 //  HTTP
 // ============================================================
@@ -496,6 +533,7 @@ static uint8_t* recordSpeech(size_t& wavLen)
     uint32_t recStart = millis();
     uint64_t sumSq = 0;
     size_t chunkN = 0;
+    int16_t spectrumFrame[320];
 
     while (pos < maxSamples) {
         if (g_aiCancel) break;
@@ -509,9 +547,11 @@ static uint8_t* recordSpeech(size_t& wavLen)
             if (pos < maxSamples) pcm[pos++] = s;
 
             sumSq += (uint64_t)((int64_t)s * s);
+            spectrumFrame[chunkN] = s;
             chunkN++;
 
             if (chunkN >= 320) {  // 20 ms at 16 kHz
+                updateMicSpectrum(spectrumFrame, chunkN);
                 double rms = sqrt((double)(sumSq / chunkN));
                 sumSq = 0;
                 chunkN = 0;
@@ -546,6 +586,7 @@ static uint8_t* recordSpeech(size_t& wavLen)
     }
 
     g_micLevel = 0;
+    memset((void*)g_micSpectrum, 0, sizeof(g_micSpectrum));
 
     if (!speech || pos <= speechStart) {
         heap_caps_free(wav);
