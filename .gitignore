@@ -3,3 +3,9 @@
 __pycache__/
 *.pyc
 .venv/
+tools/local_ai/download/
+tools/local_ai/models/
+tools/local_ai/voices/
+tools/local_ai/whisper/
+tools/local_ai/whisper-server.log
+tools/local_ai/*.wav

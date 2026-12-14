@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
+#include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 #include <esp_heap_caps.h>
 #include <math.h>
@@ -254,6 +255,32 @@ static void updateMicSpectrum(const int16_t* samples, size_t count)
     }
 }
 
+static String apiEndpoint(const char* baseUrl, const char* path)
+{
+    String url(baseUrl);
+    while (url.endsWith("/")) url.remove(url.length() - 1);
+    url += path;
+    return url;
+}
+
+static WiFiClient* selectHttpClient(const String& url, WiFiClient& plainClient,
+                                   WiFiClientSecure& secureClient, uint32_t timeoutMs)
+{
+    if (url.startsWith("https://")) {
+        secureClient.setInsecure();
+        secureClient.setTimeout(timeoutMs / 1000);
+        return &secureClient;
+    }
+    return &plainClient;
+}
+
+static void addApiKey(HTTPClient& http)
+{
+    if (g_cfg.apiKey[0]) {
+        http.addHeader("Authorization", String("Bearer ") + g_cfg.apiKey);
+    }
+}
+
 // ============================================================
 //  HTTP
 // ============================================================
@@ -261,23 +288,21 @@ static bool httpPostRaw(const String& url, const String& contentType,
                         const uint8_t* body, size_t len, String& response,
                         uint32_t timeoutMs)
 {
-    if (!g_cfg.apiKey[0]) return false;
-
-    WiFiClientSecure client;
-    client.setInsecure();
-    client.setTimeout(timeoutMs / 1000);
+    WiFiClient plainClient;
+    WiFiClientSecure secureClient;
+    WiFiClient* client = selectHttpClient(url, plainClient, secureClient, timeoutMs);
 
     HTTPClient http;
     http.setConnectTimeout(15000);
     http.setTimeout(timeoutMs);
     http.setReuse(false);
 
-    if (!http.begin(client, url)) {
+    if (!http.begin(*client, url)) {
         Serial.println("[HTTP] begin failed");
         return false;
     }
 
-    http.addHeader("Authorization", String("Bearer ") + g_cfg.apiKey);
+    addApiKey(http);
     http.addHeader("Content-Type", contentType);
 
     int code = http.POST((uint8_t*)body, len);
@@ -304,7 +329,7 @@ static bool transcribe(const uint8_t* wav, size_t wavLen, String& text)
     String head;
     head += "--"; head += boundary;
     head += "\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n";
-    head += OPENAI_STT_MODEL;
+    head += g_cfg.sttModel;
     head += "\r\n--"; head += boundary;
     head += "\r\nContent-Disposition: form-data; name=\"language\"\r\n\r\n";
     head += OPENAI_STT_LANG;
@@ -329,7 +354,7 @@ static bool transcribe(const uint8_t* wav, size_t wavLen, String& text)
     memcpy(body + head.length() + wavLen, tail.c_str(), tail.length());
 
     String response;
-    String url = String(OPENAI_BASE_URL) + "/audio/transcriptions";
+    String url = apiEndpoint(g_cfg.sttUrl, "/audio/transcriptions");
     bool ok = httpPostRaw(url, String("multipart/form-data; boundary=") + boundary,
                           body, total, response, 60000);
     heap_caps_free(body);
@@ -350,7 +375,7 @@ static bool transcribe(const uint8_t* wav, size_t wavLen, String& text)
 static bool chat(const String& userText, String& reply)
 {
     JsonDocument doc;
-    doc["model"] = OPENAI_CHAT_MODEL;
+    doc["model"] = g_cfg.chatModel;
     doc["max_tokens"] = 240;
     doc["temperature"] = 0.6;
 
@@ -374,10 +399,12 @@ static bool chat(const String& userText, String& reply)
     serializeJson(doc, payload);
 
     String response;
-    String url = String(OPENAI_BASE_URL) + "/chat/completions";
+    String url = apiEndpoint(g_cfg.chatUrl, "/chat/completions");
+    // Local LLMs may need to load a model on the first request, so allow more
+    // time than the cloud endpoint did.
     if (!httpPostRaw(url, "application/json",
                      (const uint8_t*)payload.c_str(), payload.length(),
-                     response, 45000)) {
+                     response, 90000)) {
         return false;
     }
 
@@ -413,27 +440,30 @@ static bool chat(const String& userText, String& reply)
 static bool synthesize(const String& text, PsramBuffer& out)
 {
     JsonDocument doc;
-    doc["model"] = OPENAI_TTS_MODEL;
-    doc["voice"] = OPENAI_TTS_VOICE;
+    doc["model"] = g_cfg.ttsModel;
+    doc["voice"] = g_cfg.ttsVoice;
     doc["input"] = text;
     doc["response_format"] = "wav";
 
     String payload;
     serializeJson(doc, payload);
 
-    WiFiClientSecure client;
-    client.setInsecure();
-    client.setTimeout(60);
+    String url = apiEndpoint(g_cfg.ttsUrl, "/audio/speech");
+    WiFiClient plainClient;
+    WiFiClientSecure secureClient;
+    WiFiClient* client = selectHttpClient(url, plainClient, secureClient, 60000);
 
     HTTPClient http;
     http.setConnectTimeout(15000);
     http.setTimeout(60000);
     http.setReuse(false);
 
-    String url = String(OPENAI_BASE_URL) + "/audio/speech";
-    if (!http.begin(client, url)) return false;
+    if (!http.begin(*client, url)) {
+        Serial.println("[TTS] HTTP begin failed");
+        return false;
+    }
 
-    http.addHeader("Authorization", String("Bearer ") + g_cfg.apiKey);
+    addApiKey(http);
     http.addHeader("Content-Type", "application/json");
 
     int code = http.POST((uint8_t*)payload.c_str(), payload.length());
@@ -677,11 +707,6 @@ static void aiTask(void*)
                 setError("Wi-Fi is not connected");
                 break;
             }
-            if (!g_cfg.apiKey[0]) {
-                setError("OpenAI API key is not set");
-                break;
-            }
-
             audioFlush();
             audioStopPlayback();
 

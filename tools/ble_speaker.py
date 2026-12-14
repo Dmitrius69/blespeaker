@@ -59,6 +59,13 @@ CMD_SET_PASS = 0x11
 CMD_WIFI_SAVE = 0x12
 CMD_SET_KEY = 0x13
 CMD_WIFI_CLEAR = 0x14
+CMD_SET_STT_URL = 0x15
+CMD_SET_CHAT_URL = 0x16
+CMD_SET_TTS_URL = 0x17
+CMD_SET_STT_MODEL = 0x18
+CMD_SET_CHAT_MODEL = 0x19
+CMD_SET_TTS_MODEL = 0x1A
+CMD_SET_TTS_VOICE = 0x1B
 CMD_STATUS = 0x20
 
 STATE_NAMES = [
@@ -399,7 +406,24 @@ async def cmd_provision(args):
             print("Password: set")
         if args.key is not None:
             await write_ctrl(client, CMD_SET_KEY, args.key.encode("utf-8"))
-            print("OpenAI key: set")
+            print("API key: cleared" if not args.key else "API key: set")
+        ai_settings = [
+            ("STT URL", args.stt_url, CMD_SET_STT_URL, 128),
+            ("chat URL", args.chat_url, CMD_SET_CHAT_URL, 128),
+            ("TTS URL", args.tts_url, CMD_SET_TTS_URL, 128),
+            ("STT model", args.stt_model, CMD_SET_STT_MODEL, 64),
+            ("chat model", args.chat_model, CMD_SET_CHAT_MODEL, 64),
+            ("TTS model", args.tts_model, CMD_SET_TTS_MODEL, 64),
+            ("TTS voice", args.tts_voice, CMD_SET_TTS_VOICE, 32),
+        ]
+        for name, value, command, max_bytes in ai_settings:
+            if value is None:
+                continue
+            payload = value.encode("utf-8")
+            if not payload or len(payload) > max_bytes:
+                raise ValueError(f"{name} must be 1..{max_bytes} UTF-8 bytes")
+            await write_ctrl(client, command, payload)
+            print(f"{name}: updated")
         if args.clear_wifi:
             await write_ctrl(client, CMD_WIFI_CLEAR)
             print("Wi-Fi credentials cleared")
@@ -416,7 +440,8 @@ async def cmd_provision(args):
             print(f"Brightness: {b}")
         if not any([args.ssid is not None, args.password is not None,
                     args.key is not None, args.volume is not None,
-                    args.brightness is not None, args.clear_wifi]):
+                    args.brightness is not None, args.clear_wifi,
+                    any(value is not None for _, value, _, _ in ai_settings)]):
             print("Nothing to do; see --help")
     finally:
         await client.disconnect()
@@ -448,10 +473,17 @@ def build_parser():
     bright = sub.add_parser("brightness", help="set LED brightness (0-100)")
     bright.add_argument("value", type=int)
 
-    prov = sub.add_parser("provision", help="store Wi-Fi / OpenAI credentials")
+    prov = sub.add_parser("provision", help="store Wi-Fi and AI service settings")
     prov.add_argument("--ssid")
     prov.add_argument("--pass", dest="password")
-    prov.add_argument("--key", help="OpenAI API key")
+    prov.add_argument("--key", help="optional API key (empty string clears it)")
+    prov.add_argument("--stt-url", help="base URL for OpenAI-compatible speech-to-text")
+    prov.add_argument("--chat-url", help="base URL for OpenAI-compatible chat")
+    prov.add_argument("--tts-url", help="base URL for OpenAI-compatible text-to-speech")
+    prov.add_argument("--stt-model", help="speech-to-text model name")
+    prov.add_argument("--chat-model", help="chat model name (e.g. Ollama model)")
+    prov.add_argument("--tts-model", help="text-to-speech model name")
+    prov.add_argument("--tts-voice", help="text-to-speech voice name")
     prov.add_argument("--volume", type=int)
     prov.add_argument("--brightness", type=int)
     prov.add_argument("--clear-wifi", action="store_true")

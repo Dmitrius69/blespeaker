@@ -126,6 +126,72 @@ python ble_speaker.py provision \
 #define OPENAI_STT_LANG   "ru"
 ```
 
+### Полностью локальный голосовой ИИ (STT + TTS + чат)
+
+AtomS3R отправляет аудио по Wi-Fi на три OpenAI-compatible сервиса в локальной
+сети: STT (`/audio/transcriptions`), чат (`/chat/completions`) и TTS
+(`/audio/speech`). STT-сервис должен принимать multipart WAV и возвращать JSON с
+полем `text`, а TTS — WAV. Сервисы должны слушать LAN-интерфейс компьютера, а не
+только `localhost`.
+
+В `tools/local_ai/` лежит готовый стек для Windows: **whisper.cpp** (STT),
+**Piper** (TTS) и прокси к **Ollama**. Один порт `8000` отдаёт все три маршрута,
+поэтому в брандмауэре нужно открыть только его.
+
+Установка (нужен Python 3.14 — у onnxruntime пока нет колёс под 3.15 — и `uv`
+или `py` launcher):
+
+```powershell
+cd tools\local_ai
+.\setup.ps1                   # whisper small + голос irina, около 550 МБ
+.\setup.ps1 -OpenFirewall     # то же плюс правило брандмауэра (от администратора)
+```
+
+Запуск и готовая команда `provision` с IP компьютера:
+
+```powershell
+.\run.ps1
+# другой размер модели / голос:
+.\run.ps1 -Model medium -Voice ru_RU-dmitri-medium
+
+# записать настройки в колонку по BLE (когда сервер уже запущен):
+.\provision.ps1
+```
+
+Скрипт печатает команду вида (выполнять из папки `tools/`):
+
+```powershell
+python ble_speaker.py provision --key= `
+    --stt-url "http://192.168.1.110:8000/v1" --stt-model "small" `
+    --chat-url "http://192.168.1.110:8000/v1" --chat-model "qwen3.5:4b" `
+    --tts-url "http://192.168.1.110:8000/v1" --tts-model "piper-local" `
+    --tts-voice "ru_RU-irina-medium"
+```
+
+Добавьте `--ssid/--pass`, если колонка ещё не подключена к Wi-Fi (только 2.4 ГГц).
+`--key=` очищает ранее сохранённый ключ OpenAI (в PowerShell пустая строка
+`--key ""` не передаётся в native-команду). Проверка сервера без колонки:
+
+```powershell
+curl.exe http://127.0.0.1:8000/health
+```
+
+Что важно знать:
+
+- чат идёт через прокси в Ollama (`http://127.0.0.1:11434/v1`), поэтому Ollama
+  должен быть запущен, а модель загружена: `ollama pull qwen3.5:4b`;
+- сервер сам добавляет `reasoning_effort: "none"` для Ollama, иначе Qwen3-модели
+  тратят весь ответ на «размышления» и возвращают пустой `content`;
+- TTS отдаёт только WAV — прошивка не умеет декодировать MP3;
+- `small` — минимум для нормального русского, `medium` заметно точнее, но
+  медленнее; на CPU распознавание 5–10-секундной фразы занимает 2–5 с;
+- если брандмауэр не открыт, разрешите Python доступ в частной сети или
+  запустите `setup.ps1 -OpenFirewall` от администратора.
+
+Можно подключить и внешние сервисы: `--chat-url`/`--stt-url`/`--tts-url`
+настраиваются отдельно, а облачные значения по умолчанию сохраняются для тех
+сервисов, URL которых не изменён.
+
 ---
 
 ## Управление
@@ -233,8 +299,10 @@ status   7a3d0004-6b1e-4c2a-9f10-53e6a1b20004   read / notify
 | `0x10` | SSID | UTF-8 |
 | `0x11` | пароль Wi-Fi | UTF-8 |
 | `0x12` | сохранить Wi-Fi и переподключиться | — |
-| `0x13` | ключ OpenAI | UTF-8 |
+| `0x13` | API key (пустой payload удаляет ключ) | UTF-8 |
 | `0x14` | очистить Wi-Fi | — |
+| `0x15`–`0x17` | URL STT, чата и TTS | UTF-8 |
+| `0x18`–`0x1B` | модели STT, чата, TTS и голос | UTF-8 |
 | `0x20` | запросить статус | — |
 
 Статус (8 байт): `state, volume, brightness, wifi, ble, ai_busy, rssi(int8), 0`.
@@ -252,8 +320,9 @@ status   7a3d0004-6b1e-4c2a-9f10-53e6a1b20004   read / notify
    воспроизведение.
 7. Затемнение в `IDLE`.
 
-Все сетевые запросы идут по HTTPS (`WiFiClientSecure::setInsecure()` —
-сертификат не проверяется, это осознанное упрощение).
+HTTPS-запросы используют `WiFiClientSecure::setInsecure()` (сертификат не
+проверяется); локальные `http://` endpoints соединяются без TLS. API key
+добавляется только если он задан.
 
 ---
 
@@ -295,7 +364,12 @@ blespeaker/
 │   └── touch_input.*       сенсоры, свайпы, тапы, кнопка
 └── tools/
     ├── ble_speaker.py      companion для ПК
-    └── requirements.txt
+    ├── requirements.txt
+    └── local_ai/
+        ├── setup.ps1       загрузка whisper.cpp, Piper и моделей
+        ├── run.ps1         запуск локального STT/TTS/чата
+        ├── provision.ps1   запись адресов сервера в колонку по BLE
+        └── local_ai_server.py  OpenAI-совместимый сервер на одном порту
 ```
 
 ---
@@ -363,9 +437,26 @@ STM32, ES8311 и Si5351 работают, а усилитель AW87559 — не
 **`Wi-Fi is not connected` при тапе.**
 Проверьте `provision` и лог `[WiFi]`. Устройство поддерживает только 2.4 ГГц.
 
-**`OpenAI API key is not set` / ошибки HTTP 401/429.**
-Проверьте ключ, баланс и лимиты аккаунта. Коды ошибок печатаются в лог
-(`[HTTP] ...`, `[STT] ...`, `[CHAT] ...`, `[TTS] ...`).
+**Ошибки HTTP 401/429 или локальный ИИ недоступен.**
+Для облачных endpoints проверьте API key и лимиты. Для локальных убедитесь, что
+серверы доступны устройству по Wi-Fi, слушают LAN-интерфейс и реализуют нужные
+OpenAI-compatible маршруты. Коды ошибок печатаются в лог (`[HTTP] ...`,
+`[STT] ...`, `[CHAT] ...`, `[TTS] ...`).
+
+**`Speech recognition failed` / `Speech synthesis failed` с `tools\local_ai`.**
+Откройте `http://<IP-ПК>:8000/health` с телефона в той же Wi-Fi-сети: `stt` и
+`tts` должны быть `true`, `chat` — `true`, если запущен Ollama. Если с ПК
+работает, а с телефона нет — это брандмауэр Windows (разрешите Python в частной
+сети или `setup.ps1 -OpenFirewall`). Лог распознавания пишется в
+`tools/local_ai/whisper-server.log`, ошибки Piper и HTTP — в консоль `run.ps1`.
+Проверьте, что в `--stt-url`/`--tts-url` указан `/v1` и тот же порт.
+
+**`Chat request failed` / ассистент молчит.**
+Убедитесь, что Ollama запущен (`ollama list`) и модель из `--chat-model`
+существует. Для «думающих» моделей (Qwen3 и подобных) сервер сам добавляет
+`reasoning_effort: "none"`; при использовании другого прокси добавьте этот
+параметр сами или возьмите instruct-модель. Первый запрос после старта может
+занимать 10–30 с, пока Ollama загружает модель в память.
 
 **ИИ не слышит речь.**
 Микрофоны пирамиды направлены вверх; говорите ближе. VAD-порог

@@ -16,6 +16,13 @@ enum BleCtrl : uint8_t {
     CTRL_WIFI_SAVE  = 0x12,
     CTRL_SET_KEY    = 0x13,
     CTRL_WIFI_CLEAR = 0x14,
+    CTRL_SET_STT_URL = 0x15,
+    CTRL_SET_CHAT_URL = 0x16,
+    CTRL_SET_TTS_URL = 0x17,
+    CTRL_SET_STT_MODEL = 0x18,
+    CTRL_SET_CHAT_MODEL = 0x19,
+    CTRL_SET_TTS_MODEL = 0x1A,
+    CTRL_SET_TTS_VOICE = 0x1B,
 };
 
 struct ControlMessage {

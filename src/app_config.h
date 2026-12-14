@@ -6,6 +6,13 @@ struct AppConfig {
     char ssid[33];
     char password[65];
     char apiKey[257];
+    char sttUrl[129];
+    char chatUrl[129];
+    char ttsUrl[129];
+    char sttModel[65];
+    char chatModel[65];
+    char ttsModel[65];
+    char ttsVoice[33];
     uint8_t volume;
     uint8_t brightness;
 };

@@ -36,6 +36,13 @@ void configLoad()
     loadString("ssid", g_cfg.ssid, sizeof(g_cfg.ssid), DEFAULT_WIFI_SSID);
     loadString("pass", g_cfg.password, sizeof(g_cfg.password), DEFAULT_WIFI_PASS);
     loadString("key", g_cfg.apiKey, sizeof(g_cfg.apiKey), DEFAULT_OPENAI_KEY);
+    loadString("stt_url", g_cfg.sttUrl, sizeof(g_cfg.sttUrl), DEFAULT_STT_URL);
+    loadString("chat_url", g_cfg.chatUrl, sizeof(g_cfg.chatUrl), DEFAULT_CHAT_URL);
+    loadString("tts_url", g_cfg.ttsUrl, sizeof(g_cfg.ttsUrl), DEFAULT_TTS_URL);
+    loadString("stt_model", g_cfg.sttModel, sizeof(g_cfg.sttModel), DEFAULT_STT_MODEL);
+    loadString("chat_model", g_cfg.chatModel, sizeof(g_cfg.chatModel), DEFAULT_CHAT_MODEL);
+    loadString("tts_model", g_cfg.ttsModel, sizeof(g_cfg.ttsModel), DEFAULT_TTS_MODEL);
+    loadString("tts_voice", g_cfg.ttsVoice, sizeof(g_cfg.ttsVoice), DEFAULT_TTS_VOICE);
 
     g_cfg.volume = s_prefs.getUChar("vol", DEFAULT_VOLUME);
     g_cfg.brightness = s_prefs.getUChar("bright", DEFAULT_BRIGHTNESS);
@@ -56,6 +63,13 @@ void configSaveNow()
     s_prefs.putString("ssid", g_cfg.ssid);
     s_prefs.putString("pass", g_cfg.password);
     s_prefs.putString("key", g_cfg.apiKey);
+    s_prefs.putString("stt_url", g_cfg.sttUrl);
+    s_prefs.putString("chat_url", g_cfg.chatUrl);
+    s_prefs.putString("tts_url", g_cfg.ttsUrl);
+    s_prefs.putString("stt_model", g_cfg.sttModel);
+    s_prefs.putString("chat_model", g_cfg.chatModel);
+    s_prefs.putString("tts_model", g_cfg.ttsModel);
+    s_prefs.putString("tts_voice", g_cfg.ttsVoice);
     s_prefs.putUChar("vol", g_cfg.volume);
     s_prefs.putUChar("bright", g_cfg.brightness);
     s_prefs.end();

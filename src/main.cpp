@@ -15,6 +15,24 @@
 
 static uint32_t s_lastStatusMs = 0;
 
+static void setAiConfigString(const ControlMessage& message, char* dst,
+                              size_t dstSize, const char* name)
+{
+    if (!message.len) {
+        Serial.printf("[CFG] %s cannot be empty\n", name);
+        return;
+    }
+    if (message.len >= dstSize) {
+        Serial.printf("[CFG] %s is too long (max %u bytes)\n",
+                      name, (unsigned)(dstSize - 1));
+        return;
+    }
+
+    configCopyStr(dst, dstSize, (const char*)message.data, message.len);
+    configMarkDirty();
+    Serial.printf("[CFG] %s updated\n", name);
+}
+
 static void handleBleControl()
 {
     ControlMessage m;
@@ -65,6 +83,34 @@ static void handleBleControl()
                               (const char*)m.data, m.len);
                 configSaveNow();
                 Serial.println("[CTRL] API key updated");
+                break;
+
+            case CTRL_SET_STT_URL:
+                setAiConfigString(m, g_cfg.sttUrl, sizeof(g_cfg.sttUrl), "STT URL");
+                break;
+
+            case CTRL_SET_CHAT_URL:
+                setAiConfigString(m, g_cfg.chatUrl, sizeof(g_cfg.chatUrl), "chat URL");
+                break;
+
+            case CTRL_SET_TTS_URL:
+                setAiConfigString(m, g_cfg.ttsUrl, sizeof(g_cfg.ttsUrl), "TTS URL");
+                break;
+
+            case CTRL_SET_STT_MODEL:
+                setAiConfigString(m, g_cfg.sttModel, sizeof(g_cfg.sttModel), "STT model");
+                break;
+
+            case CTRL_SET_CHAT_MODEL:
+                setAiConfigString(m, g_cfg.chatModel, sizeof(g_cfg.chatModel), "chat model");
+                break;
+
+            case CTRL_SET_TTS_MODEL:
+                setAiConfigString(m, g_cfg.ttsModel, sizeof(g_cfg.ttsModel), "TTS model");
+                break;
+
+            case CTRL_SET_TTS_VOICE:
+                setAiConfigString(m, g_cfg.ttsVoice, sizeof(g_cfg.ttsVoice), "TTS voice");
                 break;
 
             case CTRL_WIFI_SAVE:
